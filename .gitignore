@@ -1,0 +1,14 @@
+*.pyc
+.pytest_cache/
+.venv/
+.venv-2/
+__pycache__/
+98__real_data/
+99_real_data/
+99_backup/
+99_backup_old/
+02_process/**/*.xlsx
+03_output/
+local_mapping.json
+*.db
+*.log
