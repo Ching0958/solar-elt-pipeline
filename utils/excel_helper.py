@@ -13,7 +13,7 @@ logger = logging.getLogger("EnergyPipeline")
 def load_mapping(key:str) -> dict[str,str]:
     path = ROOT_DIR / "local_mapping.json"
     if not path.exists():
-        path = ROOT_DIR / "sample_mappings.json"
+        path = ROOT_DIR / "sample_mapping.json"
     with path.open(encoding = "utf-8") as f:
         return json.load(f).get(key,{})
 

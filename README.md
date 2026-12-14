@@ -1,6 +1,33 @@
 Solar ELT Pipeline
 
 English
+
+A three-stage ELT pipeline that consolidates inconsistent, multi-year solar site spreadsheets (monthly generation logs and project tracking sheets) into SQLite, producing audit tables and a SQL VIEW for generation metrics.
+
+Architecture
+
+text
+02_process/*.xlsx
+   │
+   ▼  Input_pipeline.py                Land raw sheets (unpivot wide tables, expand merged cells)
+staging.db (clean_monthly_production, clean_case, clean_info)
+   │
+   ▼  Clean_and_Validate_pipeline.py   Clean & validate (exclude future months and setup month)
+staging.db (final_*, audit_missing_production, audit_zero_production, audit_invalid_phones)
+   │
+   ▼  Transform_pipeline.py            3NF split, attribute sync, metrics VIEW
+staging.db (cases, contacts, case_*, sunshine_hour, power_records, power_metrics [VIEW], audit_*)
+   │
+   ▼  main.ipynb                       Export multi-sheet audit workbook + tiered logs
+03_output/ (staging.db, 全管線異常稽核報告_YYYYMMDD.xlsx, pipeline.log, critical_alerts.log)
+   │
+   ▼  app.py                           Read-only Streamlit dashboard (KPIs, audit tables & site specs)
+
+Use code with caution.
+
+Quickstart (De-identified Sample Data)
+
+Chinese
 將跨年度、格式不統一的太陽能案場 Excel（發電量監控、案件進度追蹤）整理進 SQLite 的三段式 ELT 管線，並產出異常稽核表與發電指標 VIEW。
 
 架構流程
@@ -19,6 +46,8 @@ staging.db (cases, contacts, case_*, sunshine_hour, power_records, power_metrics
    │
    ▼  main.ipynb                       匯出多分頁稽核 Excel + 分級 log
 03_output/ (staging.db, 全管線異常稽核報告_YYYYMMDD.xlsx, pipeline.log, critical_alerts.log)
+   │
+   ▼  app.py                           Streamlit 雙分頁唯讀戰情室（發電趨勢、稽核與設備明細）
 Use code with caution.
 
 快速重現（使用去識別化假資料）
@@ -89,28 +118,7 @@ text
 ├── sample_mapping.json             # 公開版對照範例
 ├── requirements.txt
 └── utils/                          # 地址、案名、電話、拆表共用函式
+├── app.py                          # Streamlit 雙分頁戰情室（唯讀展示）
+├── .streamlit/config.toml          # 戰情室介面主題配色
+
 Use code with caution.
-
-English
-
-A three-stage ELT pipeline that consolidates inconsistent, multi-year solar site spreadsheets (monthly generation logs and project tracking sheets) into SQLite, producing audit tables and a SQL VIEW for generation metrics.
-
-Architecture
-
-text
-02_process/*.xlsx
-   │
-   ▼  Input_pipeline.py                Land raw sheets (unpivot wide tables, expand merged cells)
-staging.db (clean_monthly_production, clean_case, clean_info)
-   │
-   ▼  Clean_and_Validate_pipeline.py   Clean & validate (exclude future months and setup month)
-staging.db (final_*, audit_missing_production, audit_zero_production, audit_invalid_phones)
-   │
-   ▼  Transform_pipeline.py            3NF split, attribute sync, metrics VIEW
-staging.db (cases, contacts, case_*, sunshine_hour, power_records, power_metrics [VIEW], audit_*)
-   │
-   ▼  main.ipynb                       Export multi-sheet audit workbook + tiered logs
-03_output/ (staging.db, 全管線異常稽核報告_YYYYMMDD.xlsx, pipeline.log, critical_alerts.log)
-Use code with caution.
-
-Quickstart (De-identified Sample Data)
