@@ -9,7 +9,6 @@ def normalize_case_data(df: pd.DataFrame) -> dict[str, pd.DataFrame]:
     """將案場寬表正規化拆分為 4 張表：cases、contacts、case_module、case_inverter。"""
     valid_df = df.dropna(subset=["Case_Name"]).copy()
 
-    valid_df["Official_Name"] = valid_df["Case_Name"]
     valid_df["Case_Name"] = valid_df["Case_Name"].replace(case_name_mapping)
 
     # 將主表的 "廠房" 統一標準化為 "工廠"（保留 "特登工廠" 不變）

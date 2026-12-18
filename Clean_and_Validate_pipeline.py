@@ -82,9 +82,11 @@ def run_power_clean(
     date_paradox_mask = (ym_dt < setup_month_dt) & (df["Monthly_Production"] > 0)
     audit_date_paradox_df = df[date_paradox_mask].copy()
 
+    #12/18 經討論，老闆說部分資料遺失，因此掛錶後發電量為 0 ，可略過錯誤
     valid_mask = (
         (df['Year_Month'] >= df['Set_Up_Date'].dt.to_period('M').dt.to_timestamp()) & 
-        (df['Year_Month'] <= deadline)
+        (df['Year_Month'] <= deadline) &
+        (df['Monthly_Production'].isna() | (df['Monthly_Production'] > 0))
     )
     valid_df = df[valid_mask].copy()
 
@@ -163,6 +165,12 @@ def run_case_clean(
         df["Official_Name"] = df["Case_Name"]
 
     df = clean_case_name_and_type(df)
+
+    df["Official_Name"] = [
+        raw if (pd.notna(raw) and raw != "" and raw != clean) else None
+        for raw, clean in zip(df["Official_Name"], df["Case_Name"])
+    ]
+
     if verbose:
         print("欄位清單：", df.columns.tolist())
         print("PV_Num 抽樣（前 15 筆）：")
