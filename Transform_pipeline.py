@@ -12,7 +12,7 @@ case_name_mapping = load_mapping("case_name_mapping")
 cases_col_order = [
     "Case_ID", "Case_Name", "Case_Type", "Set_Up_Date",
     "PV_Num", "Apply_Num", "Contract_Company", "Owner_Name",
-    "MO_Responsibility", "Capacity", "FIT", "Official_Name", "Source_Sheet",
+    "MO_Responsibility", "Capacity", "FIT", "Name_Note", "Source_Sheet",
 ]
 
 sunshine_hour_rows = [
@@ -48,7 +48,7 @@ def run_case_transform(
     source_table: str = "final_case",
     verbose: bool = False
     ) -> dict[str, pd.DataFrame]:
-    """讀取 final_case -> 套用名稱對照並保留 Official_Name -> 正規化拆表 -> 寫回資料庫。"""
+    """讀取 final_case -> 套用名稱對照並保留 Name_Note -> 正規化拆表 -> 寫回資料庫。"""
 
     with sqlite3.connect(db_path) as conn:
         df = pd.read_sql(f"SELECT * FROM {source_table}", conn)

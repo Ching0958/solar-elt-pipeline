@@ -161,14 +161,14 @@ def run_case_clean(
     df = split_paired_inverter_cells(df)
 
     # 2. 保留清洗後、套用 case_name_mapping 前的案名
-    if "Official_Name" not in df.columns:
-        df["Official_Name"] = df["Case_Name"]
+    if "Name_Note" not in df.columns:
+        df["Name_Note"] = df["Case_Name"]
 
     df = clean_case_name_and_type(df)
 
-    df["Official_Name"] = [
+    df["Name_Note"] = [
         raw if (pd.notna(raw) and raw != "" and raw != clean) else None
-        for raw, clean in zip(df["Official_Name"], df["Case_Name"])
+        for raw, clean in zip(df["Name_Note"], df["Case_Name"])
     ]
 
     if verbose:

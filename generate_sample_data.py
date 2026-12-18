@@ -29,7 +29,7 @@ def build_sample_mapping() -> None:
         },
         "display_cols": {
             "Case_Name": "案場名稱",
-            "Official_Name": "原始申請名稱",
+            "Name_Note": "原始申請名稱",
             "City": "縣市",
             "District": "行政區",
             "Address": "標準化地址",

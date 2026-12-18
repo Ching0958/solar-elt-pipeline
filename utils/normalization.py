@@ -15,9 +15,9 @@ def normalize_case_data(df: pd.DataFrame) -> dict[str, pd.DataFrame]:
     if "Case_Type" in valid_df.columns:
         valid_df["Case_Type"] = valid_df["Case_Type"].replace({"廠房": "工廠"})
 
-    # 2. 建立案場主表 cases (PK: Case_ID，含 Official_Name)
+    # 2. 建立案場主表 cases (PK: Case_ID，含 Name_Note)
     case_base_cols = [
-        "Case_Name", "Official_Name", "PV_Num", "Apply_Num", "Case_Type",
+        "Case_Name", "Name_Note", "PV_Num", "Apply_Num", "Case_Type",
         "Contract_Company", "Owner_Name", "Capacity", "FIT", "Source_Sheet"
     ]
 
