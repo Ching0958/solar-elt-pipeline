@@ -1,7 +1,8 @@
 import sqlite3
 import pandas as pd
 import logging
-from utils.excel_helper import load_mapping, safe_load_table, filter_out_setup_month, clean_text_columns, parse_PV_Num
+from utils.excel_helper import load_mapping, safe_load_table, filter_out_setup_month
+from utils.excel_helper import clean_text_columns, parse_PV_Num, split_paired_inverter_cells
 from utils.contact_cleaner import build_contact_tables
 from utils.case_name_cleaner import clean_case_name_and_type
 from utils.address_cleaner import clean_address_column
@@ -10,6 +11,7 @@ from utils.address_cleaner import clean_address_column
 logger = logging.getLogger("EnergyPipeline.Clean_and_Validate")
 
 self_company_mapping = load_mapping("self_company_mapping")
+case_name_mapping = load_mapping("case_name_mapping")
 
 SAFE_SNAPSHOT_DEADLINE = '2026-08-31'
 
@@ -58,6 +60,8 @@ def run_power_clean(
             s.astype(str).str.replace(r"[\n\r]", "", regex=True).str.strip(),
         )
 
+    df["Case_Name"] = df["Case_Name"].replace(case_name_mapping)
+
     # 4. 檢查負數發電量
     negative_production = df[df['Monthly_Production'] < 0]
     if len(negative_production) == 0:
@@ -69,7 +73,15 @@ def run_power_clean(
 
     # 5. 時間防禦性篩選（只留「正式掛錶營運後」且「小於等於安全截止日」的資料）
     deadline = pd.Timestamp(safe_deadline)
-    
+
+    # 抓出「明明已經有正數發電量，但年月卻早於掛表日期」的矛盾紀錄
+    # 直接用原始欄位轉成當月第一天（Timestamp）比對，不依賴暫存欄位名
+    ym_dt = pd.to_datetime(df["Year_Month"], errors="coerce")
+    setup_month_dt = pd.to_datetime(df["Set_Up_Date"], errors="coerce").dt.to_period("M").dt.to_timestamp()
+
+    date_paradox_mask = (ym_dt < setup_month_dt) & (df["Monthly_Production"] > 0)
+    audit_date_paradox_df = df[date_paradox_mask].copy()
+
     valid_mask = (
         (df['Year_Month'] >= df['Set_Up_Date'].dt.to_period('M').dt.to_timestamp()) & 
         (df['Year_Month'] <= deadline)
@@ -87,7 +99,7 @@ def run_power_clean(
     zero_prod = valid_df[valid_df['Monthly_Production'] == 0]
     zero_prod_df = filter_out_setup_month(zero_prod, date_col='Year_Month', setup_col='Set_Up_Date').copy()
 
-    for audit_df in (missing_prod_df, zero_prod_df):
+    for audit_df in (audit_date_paradox_df, missing_prod_df, zero_prod_df):
         if "Year_Month" in audit_df.columns:
             audit_df["Year_Month"] = pd.to_datetime(
                 audit_df["Year_Month"], errors="coerce"
@@ -100,14 +112,16 @@ def run_power_clean(
     # 7. 寫回 SQLite 資料庫（異常表統一使用 audit_ 前綴）
     with sqlite3.connect(db_path) as conn:
         valid_df.to_sql("final_monthly_production", conn, if_exists="replace", index=False)
+        audit_date_paradox_df.to_sql("audit_date_paradox", conn, if_exists="replace", index=False)
         missing_prod_df.to_sql("audit_missing_production", conn, if_exists="replace", index=False)
         zero_prod_df.to_sql("audit_zero_production", conn, if_exists="replace", index=False)
 
 
     if verbose:
-        print("💾 合法範圍總表已存入：final_monthly_production")
-        print("💾 異常斷線名單已存入：audit_missing_production")
-        print("💾 異常停機名單已存入：audit_zero_production")
+        print("💾 合法範圍總表已存入: final_monthly_production")
+        print("💾 掛錶悖論名單已存入: audit_date_paradox")
+        print("💾 異常斷線名單已存入: audit_missing_production")
+        print("💾 異常停機名單已存入: audit_zero_production")
 
 
 #==========================================
@@ -130,7 +144,6 @@ def run_case_clean(
 
     # 數值格式轉換
     df["Module_Qty"] = pd.to_numeric(df["Module_Qty"], errors = 'coerce').astype('Int64')
-    df["Inverter_Qty"] = pd.to_numeric(df["Inverter_Qty"], errors = 'coerce').astype('Int64')
     df["FIT"] = pd.to_numeric(df["FIT"], errors = 'coerce').round(2)
     df["Capacity"] = pd.to_numeric(df["Capacity"], errors = 'coerce').round(2)
 
@@ -143,6 +156,12 @@ def run_case_clean(
         r"\(原\s*\d+(?:\.\d+)?\s*[Kk][Ww]\)"
     })
 
+    df = split_paired_inverter_cells(df)
+
+    # 2. 保留清洗後、套用 case_name_mapping 前的案名
+    if "Official_Name" not in df.columns:
+        df["Official_Name"] = df["Case_Name"]
+
     df = clean_case_name_and_type(df)
     if verbose:
         print("欄位清單：", df.columns.tolist())
@@ -151,19 +170,11 @@ def run_case_clean(
 
     df = parse_PV_Num(df)
 
-    #diff_mask = df["PV_Num"].astype(str) != df["PV_Num"].astype(str)  # 先看 Apply_Num 有沒有值
-    #print("Apply_Num 非空筆數：", df["Apply_Num"].notna().sum())
-    #print(df[["PV_Num", "Apply_Num"]].drop_duplicates().head(15).to_string())
-
     df["Contract_Company"] = df["Contract_Company"].replace(self_company_mapping)
 
     # 清洗Address
-    # 1. 套用地址清洗與行政區萃取（新增 City, District, Address_Note）
+    # 套用地址清洗與行政區萃取（新增 City, District, Address_Note）
     df = clean_address_column(df, col="Address")
-
-    # 2. 保留清洗後、套用 case_name_mapping 前的案名
-    if "Official_Name" not in df.columns:
-        df["Official_Name"] = df["Case_Name"]
 
     # 清洗聯絡人和電話欄位
     df = df.copy()

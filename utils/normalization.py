@@ -1,6 +1,4 @@
-import sqlite3
 import pandas as pd
-import numpy as np
 from utils.excel_helper import load_mapping
 
 
@@ -14,21 +12,11 @@ def normalize_case_data(df: pd.DataFrame) -> dict[str, pd.DataFrame]:
     valid_df["Official_Name"] = valid_df["Case_Name"]
     valid_df["Case_Name"] = valid_df["Case_Name"].replace(case_name_mapping)
 
-        # 將主表的 "廠房" 統一標準化為 "工廠"（保留 "特登工廠" 不變）
+    # 將主表的 "廠房" 統一標準化為 "工廠"（保留 "特登工廠" 不變）
     if "Case_Type" in valid_df.columns:
         valid_df["Case_Type"] = valid_df["Case_Type"].replace({"廠房": "工廠"})
 
-    # 1. 建立獨立聯絡人主檔 contacts (PK: Contact_ID)
-    #contact_cols = ["Contact_Name", "Contact_Phone"]
-    #df_contacts = (
-    #    valid_df[contact_cols]
-    #    .dropna(subset=contact_cols, how="all")
-    #    .drop_duplicates(subset=contact_cols)
-    #    .reset_index(drop=True)
-    #)
-    #df_contacts.insert(0, "Contact_ID", range(1, len(df_contacts) + 1))
-
-    # 2. 建立案場主表 cases (PK: Case_ID, FK: Contact_ID，含 Official_Name)
+    # 2. 建立案場主表 cases (PK: Case_ID，含 Official_Name)
     case_base_cols = [
         "Case_Name", "Official_Name", "PV_Num", "Apply_Num", "Case_Type",
         "Contract_Company", "Owner_Name", "Capacity", "FIT", "Source_Sheet"
@@ -39,26 +27,23 @@ def normalize_case_data(df: pd.DataFrame) -> dict[str, pd.DataFrame]:
         .drop_duplicates(subset=["Case_Name"])
         .reset_index(drop=True)
     )
-    df_cases.insert(0, "Case_ID", range(1, len(df_cases) + 1))
+    df_cases = (
+        valid_df[case_base_cols]
+        .drop_duplicates(subset=["Case_Name"])
+        .reset_index(drop=True)
+    )
+    df_cases.insert(0, "Case_ID", [f"CS_{i:03d}" for i in range(1, len(df_cases) + 1)])
+    df_cases["Case_ID"] = df_cases["Case_ID"].astype("string")
 
     case_id_map = df_cases.set_index("Case_Name")["Case_ID"]
+    valid_df["Case_ID"] = valid_df["Case_Name"].map(case_id_map)
 
-    #df_cases_temp = (
-    #    valid_df[case_base_cols + contact_cols]
-    #    .drop_duplicates(subset=["Case_Name"])
-    #    .merge(df_contacts, on=contact_cols, how="left")
-    #)
-    #df_cases_temp["Contact_ID"] = df_cases_temp["Contact_ID"].astype("Int64")
-    #df_cases = df_cases_temp[case_base_cols + ["Contact_ID"]].reset_index(drop=True)
-    #df_cases.insert(0, "Case_ID", range(1, len(df_cases) + 1))
-
-    #case_id_map = df_cases.set_index("Case_Name")["Case_ID"]
+    # 產生 case_id_map 之後，立刻把 Case_ID 映射回 valid_df，後面的子表就能直接抓 Case_ID！
+    valid_df["Case_ID"] = valid_df["Case_Name"].map(case_id_map)
 
     # 3. 拆分模組明細子表 case_module
     module_cols = ["Module_Brand", "Module_Model", "Module_Qty"]
-    df_module = (
-        valid_df[["Case_Name"] + module_cols]
-    )
+    df_module = valid_df[["Case_Name"] + module_cols].copy()
 
     vpc_pattern = r"[（(]?\s*有\s*[Vv][Pp][Cc]\s*[）)]?"
     model_str = df_module["Module_Model"].fillna("").astype(str)
@@ -69,9 +54,10 @@ def normalize_case_data(df: pd.DataFrame) -> dict[str, pd.DataFrame]:
 
     df_module = df_module.dropna(subset=["Module_Model", "Module_Qty", "Module_Note"], how="all").copy()
 
-    model_df = df_module["Module_Model"].fillna("").astype(str)
+    # 注意：dropna 後必須重新抓一次 model_str，索引才會對齊！
+    model_str_clean = df_module["Module_Model"].fillna("").astype(str)
     cleaned_model = (
-        model_str.str.replace(vpc_pattern, "", regex=True)
+        model_str_clean.str.replace(vpc_pattern, "", regex=True)
         .str.replace(r"\s+", " ", regex=True)
         .str.strip(" ，、;；/\\-")
     )
@@ -80,8 +66,8 @@ def normalize_case_data(df: pd.DataFrame) -> dict[str, pd.DataFrame]:
         other=None,
     )
 
-    df_module = df_module.reset_index(drop = True)
-    
+    df_module = df_module.reset_index(drop=True)
+
     # 把「只剩 Module_Note、品牌/型號/數量全空」的附註碎列折回同案場上一列
     is_note_only = (
         df_module["Module_Model"].isna()
@@ -98,39 +84,38 @@ def normalize_case_data(df: pd.DataFrame) -> dict[str, pd.DataFrame]:
         f"{old}；{new}" if pd.notna(old) and old != new else new
         for old, new in zip(df_module.loc[target_idx, "Module_Note"], source_notes)
     ]
-    df_module = df_module[~fold_up]
+    df_module = df_module[~fold_up].copy()
 
-    df_module = df_module.drop_duplicates()
     df_module.insert(0, "Case_ID", df_module["Case_Name"].map(case_id_map))
-    df_module["Case_ID"] = df_module["Case_ID"].astype("Int64")
-    df_module["Module_Qty"] = df_module["Module_Qty"]. astype("Int64")
-    df_module = df_module.reset_index(drop=True)
+    df_module["Case_ID"] = df_module["Case_ID"].astype("string")
+    df_module["Module_Qty"] = df_module["Module_Qty"].astype("Int64")
 
+    # 只保留純 3NF 欄位（排除 Case_Name）並去重
+    final_module_cols = ["Case_ID", "Module_Brand", "Module_Model", "Module_Qty", "Module_Note"]
+    df_module = df_module[final_module_cols].drop_duplicates().reset_index(drop=True)
 
-    # 4. 拆分逆變器明細子表 case_inverter
+    # 4. 拆分逆變器明細子表 case_inverter（直接用 Case_ID，不帶 Case_Name）
     inverter_cols = ["Inverter_Brand", "Inverter_Model", "Inverter_Qty"]
     df_inverter = (
-        valid_df[["Case_Name"] + inverter_cols]
-        .dropna(subset = ["Inverter_Model", "Inverter_Qty"], how="all")
+        valid_df[["Case_ID"] + inverter_cols]
+        .dropna(subset=["Inverter_Model", "Inverter_Qty"], how="all")
         .drop_duplicates()
+        .reset_index(drop=True)
         .copy()
     )
-    df_inverter.insert(0, "Case_ID", df_inverter["Case_Name"].map(case_id_map))
-    df_inverter = df_inverter.reset_index(drop=True)
-    df_inverter["Case_ID"] = df_inverter["Case_ID"].astype("Int64")
-    df_inverter["Inverter_Qty"] = df_inverter["Inverter_Qty"]. astype("Int64")
+    df_inverter["Case_ID"] = df_inverter["Case_ID"].astype("string")
+    df_inverter["Inverter_Qty"] = df_inverter["Inverter_Qty"].astype("Int64")
 
-    # 5. 拆分地址明細子表
+    # 5. 拆分地址明細子表 case_address（直接用 Case_ID，不帶 Case_Name）
     address_cols = ["Address", "City", "District", "Address_Note"]
     df_address = (
-        valid_df[["Case_Name"] + address_cols]
+        valid_df[["Case_ID"] + address_cols]
         .dropna(subset=address_cols, how="all")
         .drop_duplicates()
+        .reset_index(drop=True)
         .copy()
     )
-    df_address.insert(0, "Case_ID", df_address["Case_Name"].map(case_id_map))
-    df_address = df_address.reset_index(drop=True)
-    df_address["Case_ID"] = df_address["Case_ID"].astype("Int64")
+    df_address["Case_ID"] = df_address["Case_ID"].astype("string")
 
     return {
         "cases": df_cases,

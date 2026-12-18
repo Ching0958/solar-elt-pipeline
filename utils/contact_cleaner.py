@@ -54,11 +54,7 @@ def _split_names_and_notes(raw_name: str, raw_phone: str) -> tuple[list[str], li
         for p in re.split(r"[\r\n]+|/|、|，|,|與|及|和", name_stripped)
     ]
     names = [p for p in parts if p and p.lower() not in {"nan", "none", "-"}]
-
-    phone_no_hint = PRIMARY_HINT_PATTERN.sub(" ", raw_phone)
-    phone_no_paren = PAREN_PATTERN.sub(" ", phone_no_hint)
-    phone_no_num = PHONE_SEARCH_PATTERN.sub(" ", _normalize_phone_raw(phone_no_paren))
-    
+   
     for m in EXT_PATTERN.findall(raw_phone):
         ext_note = f"分機：{m}"
         if ext_note not in notes:
@@ -193,11 +189,17 @@ def build_contact_tables(
                 }
             )
 
-    detail_cols = [row_num_col, case_col, "Contact_Name", "Contact_Phone", "Contact_Note"]
+        detail_cols = [row_num_col, case_col, "Contact_Name", "Contact_Phone", "Contact_Note"]
     detail_df = pd.DataFrame(detail_records, columns=detail_cols)
     for col in [case_col, "Contact_Name", "Contact_Phone", "Contact_Note"]:
         if col in detail_df.columns:
             detail_df[col] = detail_df[col].astype("string")
+
+    # 排除 row_num_col 後去重，避免因多列設備明細導致同案場聯絡人重複出現
+    detail_df = detail_df.drop_duplicates(
+        subset=[case_col, "Contact_Name", "Contact_Phone", "Contact_Note"]
+    ).reset_index(drop=True)
+
 
     invalid_cols = [
         row_num_col,

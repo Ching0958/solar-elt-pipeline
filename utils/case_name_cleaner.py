@@ -34,15 +34,20 @@ def clean_case_name_and_type(df: pd.DataFrame) -> pd.DataFrame:
         if text in case_name_mapping:
             text = case_name_mapping[text]
 
-        # 規則 3（先做特登分流）：匹配結尾或包含 (特登) 或 (特登工廠)
+        # 規則 2（先做特登分流）：匹配結尾或包含 (特登) 或 (特登工廠)
         # 例如：「名稱1(特登)」或「名稱1(特登工廠)」-> Case_Type = 特登工廠，Case_Name = 名稱1
         te_deng_pattern = re.compile(r"\(特登(?:工廠)?\)\s*$")
         if te_deng_pattern.search(text):
             case_type = "特登工廠"
             text = te_deng_pattern.sub("", text).strip()
 
-        # 規則 2：(一期)、(二期) 去除括號，保留文字（如「案場(一期)」->「案場一期」，「(一期)」->「一期」）
+        # 規則 3：(一期)、(二期) 去除括號，保留文字（如「案場(一期)」->「案場一期」，「(一期)」->「一期」）
         text = re.sub(r"\(([^()]*期)\)", r"\1", text)
+        text = re.sub(r"\s+", " ", text).strip()
+
+        # 規則 1b：剝除標籤與括號後，再比對一次 mapping（例如「晨光五廠」->「晨光精密」）
+        if text in case_name_mapping:
+            text = case_name_mapping[text]
 
         # 清理多餘空白
         text = re.sub(r"\s+", " ", text).strip()

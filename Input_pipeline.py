@@ -1,7 +1,23 @@
+"""
+Input_pipeline.py - 太陽能案場 ELT 管線：第一階段（原始資料落地 Extract & Load）
+
+【資料來源取得與專案開發時程紀要】
+- 專案初期：僅取得《發電量監控表》，先行建立寬表轉長表與基礎資料庫架構。
+- 2026-10-19：取得《自用進度表》，完成資料清洗與落地匯入（clean_info），重新設計ER Model。
+- 2026-10-28：取得欄位更完整之《案件進度追蹤表》（clean_case）；經評估後將主流程切換以此表為準，
+  原 clean_info 保留於 staging 層備查而不重複接往下游，避免維護冗餘清洗邏輯。
+- 2026-11 期間（約 3 週）：配合公司需求抽調支援跨年度、多資料夾且格式不一之歷史財務報表整併
+  （含案場名稱正規化、去重與自行建置測試驗證資料），並同步熟悉公司行政文書作業流程。
+- 2026-12-15（扣除支援與會議，實際核心開發約 4 週）：
+  完成三段式 ELT 管線、3NF 資料庫正規化、跨表異常稽核（audit_*）及唯讀戰情室整合，
+  並開始納入 113 年以前(老闆一開始要求的時間區間為113 年以後的資料)歷史發電資料（含民國年相容解析）進行回溯驗證。
+"""
+
 import sqlite3
 import pandas as pd
 import warnings
 import logging
+from utils.excel_helper import parse_tw_date
 
 logger = logging.getLogger("EnergyPipeline.Input")
 
@@ -13,6 +29,7 @@ warnings.filterwarnings("ignore", category=UserWarning, module="openpyxl")
 
 # 1. 發電量 Mapping
 power_production_mapping = {
+    "年": "Year",
     "案場名稱": "Case_Name",
     "案場類型": "Case_Type",
     "自有/維運": "MO_Responsibility",
@@ -24,7 +41,7 @@ power_production_mapping = {
     "5月發電量(kWh)": "m5", "6月發電量(kWh)": "m6", "7月發電量(kWh)": "m7", "8月發電量(kWh)": "m8",
     "9月發電量(kWh)": "m9", "10月發電量(kWh)": "m10", "11月發電量(kWh)": "m11", "12月發電量(kWh)": "m12"
 }
-power_sheets = ["2024", "2025", "2026"]
+power_sheets = ["2021"] #,"2024", "2025", "2026"]
 
 
 # 2. 基本資料 1 (自用進度表) Mapping
@@ -53,32 +70,32 @@ infos_sheets = ["115年", "114年", "113年", "微笑歐洲進度表"]
 # 3. 基本資料 2 (案件進度追蹤) Mapping
 case_info_mapping = {
     "簽約公司": "Contract_Company",
-        "業主姓名": "Owner_Name",
-        "業主姓名(設置者)": "Owner_Name",
-        "案場名稱": "Case_Name",
-        "聯絡人": "Contact_Name",
-        "聯絡電話": "Contact_Phone",
-        "總容量(KW)": "Capacity", 
-    
-        #模組、逆變器的合併表格
-        "Module_Brand": "Module_Brand",
-        "Module_Model": "Module_Model",
-        "Module_Qty": "Module_Qty",
-        "Inverter_Brand": "Inverter_Brand",
-        "Inverter_Model": "Inverter_Model",
-        "Inverter_Qty": "Inverter_Qty",
-    
-        "施工住址": "Address",
-        "場址類別": "Case_Type",
-    
-        #PV編號、受理編號的合併表格
-        "受理號碼": "PV_Num",
-        "pv編號受理號碼": "PV_Num",
-    
-        "躉購費率": "FIT"
+    "業主姓名": "Owner_Name",
+    "業主姓名(設置者)": "Owner_Name",
+    "案場名稱": "Case_Name",
+    "聯絡人": "Contact_Name",
+    "聯絡電話": "Contact_Phone",
+    "總容量(KW)": "Capacity", 
+
+    #模組、逆變器的合併表格
+    "Module_Brand": "Module_Brand",
+    "Module_Model": "Module_Model",
+    "Module_Qty": "Module_Qty",
+    "Inverter_Brand": "Inverter_Brand",
+    "Inverter_Model": "Inverter_Model",
+    "Inverter_Qty": "Inverter_Qty",
+
+    "施工住址": "Address",
+    "場址類別": "Case_Type",
+
+    #PV編號、受理編號的合併表格
+    "受理號碼": "PV_Num",
+    "pv編號受理號碼": "PV_Num",
+
+    "躉購費率": "FIT"
 }
 case_info_sheets = ["114年", "113年"]
-excel_case_path = '02_process/案件進度追蹤.xlsx'
+excel_case_path = "02_process/案件進度追蹤.xlsx"
 
 # ==========================================
 # 第二區：核心萬能模組 1：發電量 Pipeline
@@ -108,17 +125,25 @@ def run_power_input(
 
     big_df = pd.concat(dfs_to_concat, ignore_index=True)
     months_cols = [f"m{i}" for i in range(1, 13)]
+
+    if "Year" not in big_df.columns:
+        big_df["Year"] = big_df["Source_Year"]
+
+    # 自動兼容民國年（如 110 -> 2021）與西元年（2021 -> 2021）
+    yr_num = pd.to_numeric(big_df["Year"].astype(str).str.replace("年", "", regex=False).str.strip(), errors="coerce")
+    yr_ad = yr_num.where(yr_num >= 1911, yr_num + 1911)
+    big_df["Year"] = yr_ad.astype("Int64").astype(str)
     
     long_df = pd.melt(
         big_df,
-        id_vars=["Case_Name", "Case_Type", "MO_Responsibility", "Capacity", "Set_Up_Date", "FIT", "Region", "Source_Year"],
+        id_vars=["Case_Name", "Case_Type", "MO_Responsibility", "Capacity", "Set_Up_Date", "FIT", "Region", "Year"],
         value_vars=months_cols,
         var_name="Raw_Month",
         value_name="Monthly_Production"
     )
 
     long_df["Month_Num"] = long_df["Raw_Month"].str.replace("m", "", regex=False).str.zfill(2)
-    long_df["Year_Month"] = long_df["Source_Year"].astype(str) + "-" + long_df["Month_Num"]
+    long_df["Year_Month"] = long_df["Year"].astype(str) + "-" + long_df["Month_Num"]
     clean_production_df = long_df.drop(columns=["Raw_Month", "Month_Num"])
 
     # 設定所有資料初始值為字串，並清洗
@@ -134,7 +159,7 @@ def run_power_input(
     clean_production_df["FIT"] = pd.to_numeric(clean_production_df["FIT"], errors="coerce")
 
     if "Set_Up_Date" in clean_production_df.columns:
-        clean_production_df["Set_Up_Date"] = pd.to_datetime(clean_production_df["Set_Up_Date"], errors="coerce")
+        clean_production_df["Set_Up_Date"] = parse_tw_date(clean_production_df["Set_Up_Date"])
 
     # ==========================================
     # Audit (例外稽核)
@@ -142,21 +167,6 @@ def run_power_input(
     if verbose:
         print("🕵️‍♂️ 正在進行資料品質稽核...")
         
-    #problematic_rows = clean_production_df[
-        #    clean_production_df["Capacity"].isna()
-        #    | clean_production_df["Monthly_Production"].isna()
-        #   | clean_production_df["Case_Type"].isna()
-        #]
-    
-        #if len(problematic_rows) > 0:
-        #    print(f"⚠️ 發現 {len(problematic_rows)} 筆異常資料，已匯出為稽核報表。")
-        #    problematic_rows.to_csv(
-        #        "03_output/data_audit_report.csv", index=False, encoding="utf-8-sig"
-        #    )
-        #else:
-        #    if verbose:
-        #        print("✨ 太棒了！沒有發現明顯的異常資料，無需產出異常報表。")
-
     # 寫入 SQLite
     with sqlite3.connect(db_path) as conn:
         clean_production_df.to_sql("clean_monthly_production", conn, if_exists="replace", index=False)
@@ -375,8 +385,8 @@ def run_case_input(
         clean_case_df[col] = cleaned.where(~is_dirty, other=None)
 
     clean_case_df["Capacity"] = pd.to_numeric(clean_case_df["Capacity"], errors = 'coerce')
-    clean_case_df["Module_Qty"] = pd.to_numeric(clean_case_df["Module_Qty"], errors = 'coerce')
-    clean_case_df["Inverter_Qty"] = pd.to_numeric(clean_case_df["Inverter_Qty"], errors = 'coerce')
+    #clean_case_df["Module_Qty"] = pd.to_numeric(clean_case_df["Module_Qty"], errors = 'coerce')
+    #clean_case_df["Inverter_Qty"] = pd.to_numeric(clean_case_df["Inverter_Qty"], errors = 'coerce')
     clean_case_df["FIT"] = pd.to_numeric(clean_case_df["FIT"], errors = 'coerce')
 
     if verbose:

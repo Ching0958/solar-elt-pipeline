@@ -1,9 +1,58 @@
 {
+  "_schema_note": "公開展示用合成對照表，真實環境請使用受 .gitignore 保護之 local_mapping.json",
   "case_name_mapping": {
-    "晨光五廠": "晨光精密"
+    "晨光五廠": "晨光精密",
+    "晨光五廠(一期)": "晨光精密一期",
+    "海風科技舊廠": "海風綠能科技"
   },
   "self_company_mapping": {
     "範例": "範例能源有限公司",
     "範例能源": "範例能源有限公司"
+  },
+  "unmatched_city_mapping": {
+    "未建檔東區廠": "臺中市"
+  },
+  "display_cols": {
+    "Case_Name": "案場名稱",
+    "Official_Name": "原始申請名稱",
+    "City": "縣市",
+    "District": "行政區",
+    "Address": "標準化地址",
+    "Address_Note": "地址備註",
+    "Case_Type": "案場類型",
+    "Case_Type_Cases": "案場類型（主表）",
+    "Case_Type_Power": "案場類型（發電表）",
+    "Set_Up_Date": "掛錶日期",
+    "PV_Num": "PV編號",
+    "Apply_Num": "受理編號",
+    "Contract_Company": "簽約公司",
+    "Owner_Name": "業主名稱",
+    "MO_Responsibility": "維運負責",
+    "Capacity": "裝置容量 (kWp)",
+    "Capacity_Cases": "容量（主表）",
+    "Capacity_Power": "容量（發電表）",
+    "FIT": "躉購費率",
+    "Year_Month": "年月",
+    "Region": "地區",
+    "Cap_Diff(Cases-Power)": "容量差",
+    "Contact_Name": "聯絡人",
+    "Raw_Phone": "原始號碼",
+    "Contact_Phone": "聯絡電話",
+    "Contact_Note": "聯絡備註",
+    "Module_Brand": "模組品牌",
+    "Module_Model": "模組型號",
+    "Module_Qty": "模組數量",
+    "Module_Note": "模組備註",
+    "Inverter_Brand": "逆變器品牌",
+    "Inverter_Model": "逆變器型號",
+    "Inverter_Qty": "逆變器數量",
+    "Invalid_Segment": "異常處",
+    "Invalid_Reason": "異常原因",
+    "Monthly_Production": "月發電量 (kWh)",
+    "Daily_Per_kWp": "每kWp日發電效率",
+    "Daily_Per_kWp_Revenue": "每kWp日收益",
+    "Monthly_Avg_Production": "案場月均發電",
+    "Annually_Production": "年度累計發電",
+    "Sunshine_Achieve_Pct": "日照達成率 (%)"
   }
 }

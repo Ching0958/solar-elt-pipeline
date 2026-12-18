@@ -72,7 +72,7 @@ def clean_text_columns(
             continue
 
         is_na_mask = result[col].isna()
-        col_series = result[col].astype(str).str.replace(r"[\n\r]", "", regex=True)
+        col_series = result[col].astype(str).str.replace(r"[\n\r]", " ", regex=True)
 
         # 1. 若有傳入局部正規表達式規則（如 (原5135.24KW)、(自建)），先從字串中剔除
         if strip_pattern:
@@ -323,3 +323,64 @@ def parse_PV_Num(df: pd.DataFrame) -> pd.DataFrame:
         )
 
     return result
+
+
+def parse_tw_date(series: pd.Series) -> pd.Series:
+    """兼容西元年（2021-05-03）與民國年（110/05/03、110.5.3、1100503）的日期解析。"""
+    s = series.astype(str).str.strip()
+
+    def _convert(val: str) -> str:
+        if not val or val.lower() in ("nan", "none", "nat", "-"):
+            return ""
+        # 1. 處理帶分隔符的民國年：110/05/03、110-5-3、110.05.03
+        m = re.match(r"^(\d{2,3})[/\-\.](\d{1,2})[/\-\.](\d{1,2})", val)
+        if m:
+            yr, mo, dy = int(m.group(1)), int(m.group(2)), int(m.group(3))
+            if yr < 1911:  # 確認為民國年
+                return f"{yr + 1911:04d}-{mo:02d}-{dy:02d}"
+        # 2. 處理純 7 碼數字民國年：1100503
+        m7 = re.match(r"^(\d{3})(\d{2})(\d{2})$", val)
+        if m7:
+            yr, mo, dy = int(m7.group(1)), int(m7.group(2)), int(m7.group(3))
+            if yr < 1911:
+                return f"{yr + 1911:04d}-{mo:02d}-{dy:02d}"
+        return val
+
+    converted = s.map(_convert)
+    return pd.to_datetime(converted, errors="coerce")
+
+
+def split_paired_inverter_cells(df_inv: pd.DataFrame) -> pd.DataFrame:
+    """當同一儲存格內以空白或換行塞入多組 Inverter_Model 與 Inverter_Qty，且兩邊個數一致時，逐一配對拆列。"""
+    if df_inv.empty or "Inverter_Model" not in df_inv.columns or "Inverter_Qty" not in df_inv.columns:
+        return df_inv
+
+    expanded_rows = []
+    for _, row in df_inv.iterrows():
+        raw_model = str(row.get("Inverter_Model", "")).strip()
+        raw_qty = str(row.get("Inverter_Qty", "")).strip()
+
+        if not raw_model or raw_model.lower() in ("nan", "none") or not raw_qty or raw_qty.lower() in ("nan", "none"):
+            expanded_rows.append(row.to_dict())
+            continue
+
+        models = [m for m in re.split(r"[\s\u3000]+", raw_model) if m]
+        qtys = [q for q in re.split(r"[\s\u3000]+", raw_qty) if q]
+
+        if len(models) > 1 and len(models) == len(qtys):
+            for m, q in zip(models, qtys):
+                new_row = row.to_dict()
+                new_row["Inverter_Model"] = m
+                try:
+                    new_row["Inverter_Qty"] = float(q) if "." in q else int(q)
+                except ValueError:
+                    new_row["Inverter_Qty"] = q
+                expanded_rows.append(new_row)
+        else:
+            expanded_rows.append(row.to_dict())
+
+    res_df = pd.DataFrame(expanded_rows)
+    if "Inverter_Qty" in res_df.columns:
+        res_df["Inverter_Qty"] = pd.to_numeric(res_df["Inverter_Qty"], errors="coerce").astype("Int64")
+    return res_df
+

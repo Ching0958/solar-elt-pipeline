@@ -1,12 +1,13 @@
 import base64
 import sqlite3
 from pathlib import Path
+from utils.excel_helper import load_mapping
 
 import pandas as pd
 import streamlit as st
 
 DB_PATH = Path("03_output/staging.db")
-BG_IMAGE_PATH = Path("assets/潔能.jpeg")
+BG_IMAGE_PATH = Path("assets/IMG_6983.jpeg")
 
 AUDIT_TABLES = {
     "未建檔案場 (audit_unmatched_cases)": "audit_unmatched_cases",
@@ -15,53 +16,10 @@ AUDIT_TABLES = {
     "跨表容量/類型差異 (audit_cross_mismatch)": "audit_cross_mismatch",
     "跨月屬性衝突 (audit_attr_conflict)": "audit_attr_conflict",
     "無效電話格式 (audit_invalid_phones)": "audit_invalid_phones",
+    "掛錶日期矛盾 (audit_date_paradox)": "audit_date_paradox",
 }
 
-DISPLAY_COLS = {
-    "Case_Name": "案場名稱",
-    "Official_Name": "原始申請名稱",
-    "City": "縣市",
-    "District": "行政區",
-    "Address": "標準化地址",
-    "Address_Note": "地址備註",
-    "Case_Type": "案場類型",
-    "Case_Type_Cases": "案場類型（主表）",
-    "Case_Type_Power": "案場類型（發電表）",
-    "Set_Up_Date": "掛錶日期",
-     "PV_Num": "PV編號",
-    "Apply_Num": "受理編號",
-    "Contract_Company": "簽約公司",
-    "Owner_Name": "業主名稱",
-    "MO_Responsibility": "維運負責",
-    "Capacity": "裝置容量 (kWp)",
-    "Capacity_Cases": "容量（主表）",
-    "Capacity_Power": "容量（發電表）",
-    "FIT": "躉購費率",
-    "Year_Month": "年月",
-    "Region":"地區",
-    "Cap_Diff(Cases-Power)": "容量差",
-    "Contact_Name": "聯絡人",
-    "Raw_Phone": "原始號碼",
-    "Contact_Phone": "聯絡電話",
-    "Contact_Note": "聯絡備註",
-    "Module_Brand": "模組品牌",
-    "Module_Model": "模組型號",
-    "Module_Qty": "模組數量",
-    "Module_Note": "模組備註",
-    "Inverter_Brand": "逆變器品牌",
-    "Inverter_Model": "逆變器型號",
-    "Inverter_Qty": "逆變器數量",
-    "Invalid_Segment": "異常處",
-    "Invalid_Reason": "異常原因",
-    "Monthly_Production": "月發電量 (kWh)",
-    "Daily_Per_kWp": "每kWp日發電效率",
-    "Daily_Per_kWp_Revenue": "每kWp日收益",
-    "Monthly_Avg_Production": "案場月均發電",
-    "Annually_Production": "年度累計發電",
-    "Sunshine_Achieve_Pct": "日照達成率 (%)",
-}
-
-
+DISPLAY_COLS = load_mapping("display_cols")
 st.set_page_config(page_title="太陽能案場戰情室", layout="wide")
 
 
@@ -111,6 +69,9 @@ def highlight_sunshine(val):
 
 def style_report_table(df: pd.DataFrame, is_metrics: bool = False):
     display_df = df.drop(columns=["Case_ID", "Contact_ID"], errors="ignore").copy()
+    display_df = display_df.reset_index(drop=True)
+    display_df.index = display_df.index + 1
+
 
     if "Set_Up_Date" in display_df.columns:
         display_df["Set_Up_Date"] = (
@@ -207,7 +168,9 @@ with tab_monitor:
 
     st.subheader("案場指標明細")
     sorted_site = view.sort_values(["Case_Name", "Year_Month"])
-    st.table(style_report_table(sorted_site, is_metrics=True))
+    with st.container(height=420):
+        st.table(style_report_table(sorted_site, is_metrics=True))
+
 
     st.subheader("管線稽核清單")
     audit_counts = {label: len(load_table(tbl)) for label, tbl in AUDIT_TABLES.items()}
@@ -262,7 +225,7 @@ with tab_master:
             st.table(style_report_table(site_profile, is_metrics=False))
 
             st.subheader("聯絡窗口清冊")
-            site_contacts = df_contacts[df_contacts["Case_Name"] == selected_site] if not df_contacts.empty else pd.DataFrame()
+            site_contacts = df_contacts[df_contacts["Case_ID"] == site_id] if not df_contacts.empty else pd.DataFrame()
             if site_contacts.empty:
                 st.caption("無聯絡人紀錄。")
             else:
@@ -271,7 +234,7 @@ with tab_master:
             col_mod, col_inv = st.columns(2)
             with col_mod:
                 st.subheader("模組規格明細")
-                site_mod = df_mod[df_mod["Case_Name"] == selected_site] if not df_mod.empty else pd.DataFrame()
+                site_mod = df_mod[df_mod["Case_ID"] == site_id] if not df_mod.empty else pd.DataFrame()
                 if site_mod.empty:
                     st.caption("無模組紀錄。")
                 else:
@@ -279,7 +242,7 @@ with tab_master:
 
             with col_inv:
                 st.subheader("逆變器規格明細")
-                site_inv = df_inv[df_inv["Case_Name"] == selected_site] if not df_inv.empty else pd.DataFrame()
+                site_inv = df_inv[df_inv["Case_ID"] == site_id] if not df_inv.empty else pd.DataFrame()
                 if site_inv.empty:
                     st.caption("無逆變器紀錄。")
                 else:
